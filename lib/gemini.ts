@@ -12,6 +12,14 @@ export function geminiConfigured() {
   return !!process.env.GEMINI_API_KEY;
 }
 
+// Tidsfrist for neste modell: det minste av maks og tiden som er igjen til
+// fristen. Null når det er under 2 s igjen, så vi ikke starter et kall som ikke rekker.
+export function modelTimeout(maxMs: number, deadline: number | undefined, now: number): number | null {
+  if (deadline === undefined) return maxMs;
+  const left = deadline - now;
+  return left < 2_000 ? null : Math.min(maxMs, left);
+}
+
 type GeminiResponse = {
   candidates?: { content?: { parts?: { text?: string }[] } }[];
   error?: { message?: string };
@@ -24,11 +32,14 @@ export async function geminiGenerate(opts: {
   json?: boolean; // Be om rent JSON-svar
   timeoutMs?: number;
   maxModels?: number;
+  deadline?: number; // Tidspunkt (ms) da alle forsøk må være ferdige
 }): Promise<string | null> {
   const key = process.env.GEMINI_API_KEY;
   if (!key) return null;
 
   for (const model of models().slice(0, opts.maxModels)) {
+    const timeout = modelTimeout(opts.timeoutMs ?? 20_000, opts.deadline, Date.now());
+    if (timeout === null) return null;
     try {
       const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
         method: 'POST',
@@ -38,7 +49,7 @@ export async function geminiGenerate(opts: {
           contents: [{ role: 'user', parts: [{ text: opts.prompt }] }],
           ...(opts.json ? { generationConfig: { responseMimeType: 'application/json' } } : {}),
         }),
-        signal: AbortSignal.timeout(opts.timeoutMs ?? 20_000),
+        signal: AbortSignal.timeout(timeout),
         cache: 'no-store',
       });
       const data: GeminiResponse = await res.json().catch(() => ({}));

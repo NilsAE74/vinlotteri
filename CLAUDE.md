@@ -67,7 +67,7 @@ Plain server modules (**not** `'use server'` — callers must do their own auth 
 - `lib/wine-details-fetch.ts` — fetches product details from Vinmonopolet's unofficial API (v3; cached for a day).
 - `lib/prisma.ts` — shared Prisma client.
 
-Pure modules (no side effects, usable on client and server): `lib/wine-details-map.ts` (Vinmonopolet response → display model), `lib/wine-format.ts`, `lib/wine-suggestions.ts` (budget-based shopping-list suggestions), `lib/wine-profile.ts` (`describeProfile`: Vinmonopolet characteristics → plain Norwegian, e.g. «fyldig, frisk syre»), `lib/wine-search.ts` (filters for the admin's extended Vinmonopolet search: type, country, price, store, selection, sort), `lib/wine-fun-facts.ts` (`pickFunFactIndex`; the facts themselves are in the `FunFact` table).
+Pure modules (no side effects, usable on client and server): `lib/wine-details-map.ts` (Vinmonopolet response → display model), `lib/wine-format.ts`, `lib/wine-suggestions.ts` (budget-based shopping-list suggestions), `lib/wine-profile.ts` (`describeProfile`: Vinmonopolet characteristics → plain Norwegian, e.g. «fyldig, frisk syre»), `lib/ai-wine-parse.ts` (parses Gemini's JSON for the shopping list; codes accepted as numbers too), `lib/wine-search.ts` (filters for the admin's extended Vinmonopolet search: type, country, price, store, selection, sort), `lib/wine-fun-facts.ts` (`pickFunFactIndex`; the facts themselves are in the `FunFact` table).
 
 ### Pages
 

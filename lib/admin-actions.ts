@@ -521,9 +521,11 @@ export async function suggestWinesWithAI(input: AiSuggestionInput): Promise<AiSu
   const loaded = await loadCandidatePools(input);
   if (!loaded.success) return loaded;
   const { pools, counts, budget, excludedCount } = loaded;
+  // Felles frist for alle AI-kall og oppslag, så vi alltid rekker fallback innen maxDuration (60 s)
+  const deadline = Date.now() + 40_000;
 
   // 1. Kortliste per type: AI-ens valg fra poolen, fylt opp tilfeldig ved behov
-  const aiCodes = await aiShortlist(pools, counts, wish);
+  const aiCodes = await aiShortlist(pools, counts, wish, deadline);
   const shortlist: Pools = {};
   for (const c of CATEGORIES) {
     const pool = pools[c];
@@ -552,7 +554,7 @@ export async function suggestWinesWithAI(input: AiSuggestionInput): Promise<AiSu
   });
 
   // 3. AI velger; svaret sjekkes og repareres mot budsjettet
-  const picks = aiCodes ? await aiPick({ shortlist, details, counts, budget, wish }) : null;
+  const picks = aiCodes ? await aiPick({ shortlist, details, counts, budget, wish, deadline }) : null;
   const applied = picks ? applyAiPicks(picks, shortlist, counts, budget) : null;
   if (applied) {
     return { success: true, ...applied, pools: shortlist, excludedCount, profiles, aiUsed: true, note: '' };

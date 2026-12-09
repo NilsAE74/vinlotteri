@@ -4,10 +4,10 @@
 // bare fra admin-actions, som sjekker innlogging. Alle svar sjekkes videre av
 // applyAiPicks i wine-suggestions.ts.
 
-import { z } from 'zod';
 import { geminiGenerate } from './gemini';
 import { isUsefulFact } from './ai-comment';
 import { CATEGORIES, type AiPick, type Category, type Counts, type Pools } from './wine-suggestions';
+import { parsePicks, parseShortlist } from './ai-wine-parse';
 import type { WineDetails } from './wine-details-map';
 
 const CALL = { json: true, timeoutMs: 15_000, maxModels: 2 } as const;
@@ -32,23 +32,11 @@ const PICK_PROMPT =
   'Bygg BARE på faktaene du får: ikke finn på årgang, karakterer, smak eller andre fakta. ' +
   'Svar kun med JSON på formen {"picks": [{"code": "varenr", "reason": "…"}]}.';
 
-const shortlistSchema = z.partialRecord(z.enum(CATEGORIES), z.array(z.string()));
-const pickSchema = z.object({ picks: z.array(z.object({ code: z.string(), reason: z.string() })) });
-
-function parse<T>(text: string | null, schema: z.ZodType<T>): T | null {
-  if (!text) return null;
-  try {
-    const result = schema.safeParse(JSON.parse(text));
-    return result.success ? result.data : null;
-  } catch {
-    return null;
-  }
-}
-
 export async function aiShortlist(
   pools: Pools,
   counts: Counts,
   wish: string,
+  deadline: number,
 ): Promise<Partial<Record<Category, string[]>> | null> {
   const data = CATEGORIES.filter(c => counts[c]).map(c => ({
     type: c,
@@ -59,12 +47,11 @@ export async function aiShortlist(
   }));
   const text = await geminiGenerate({
     ...CALL,
+    deadline,
     system: SHORTLIST_PROMPT,
     prompt: JSON.stringify({ ønske: wish, typer: data }),
   });
-  const result = parse(text, shortlistSchema);
-  if (!result) return null;
-  return Object.fromEntries(Object.entries(result).map(([c, codes]) => [c, codes.slice(0, 10)]));
+  return parseShortlist(text);
 }
 
 export async function aiPick(input: {
@@ -73,6 +60,7 @@ export async function aiPick(input: {
   counts: Counts;
   budget: number;
   wish: string;
+  deadline: number;
 }): Promise<AiPick[] | null> {
   const viner = CATEGORIES.flatMap(c => input.shortlist[c] ?? []).map(w => {
     const d = input.details[w.code];
@@ -89,9 +77,9 @@ export async function aiPick(input: {
   });
   const text = await geminiGenerate({
     ...CALL,
+    deadline: input.deadline,
     system: PICK_PROMPT,
     prompt: JSON.stringify({ ønske: input.wish, budsjett: input.budget, antallPerType: input.counts, viner }),
   });
-  const result = parse(text, pickSchema);
-  return result ? result.picks.map(p => ({ code: p.code, reason: p.reason.trim().slice(0, 300) })) : null;
+  return parsePicks(text);
 }

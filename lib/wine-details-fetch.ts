@@ -11,6 +11,7 @@ export async function fetchWineDetails(code: string): Promise<WineDetails | null
     const res = await fetch(`https://www.vinmonopolet.no/vmpws/v3/vmp/products/${code}?fields=FULL`, {
       headers: { 'User-Agent': 'Mozilla/5.0' },
       next: { revalidate: 60 * 60 * 24 },
+      signal: AbortSignal.timeout(8_000), // Uoffisielt API: ikke la ett tregt oppslag holde igjen alt
     });
     if (!res.ok) {
       console.error(`Vinmonopolet product ${code}: HTTP ${res.status}`);
