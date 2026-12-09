@@ -14,6 +14,9 @@ import ResetQuizButton from '@/src/components/ResetQuizButton';
 import { prisma } from '@/lib/prisma';
 import PendingSubmitButton from '@/src/components/PendingSubmitButton';
 
+// AI-forslaget i handlelisten (server action på denne siden) gjør flere nettkall mot Gemini og Vinmonopolet
+export const maxDuration = 60;
+
 const panel = 'wine-card-bg border wine-border-strong rounded-2xl';
 const heading = 'font-serif text-xl text-[#D4AF37] flex items-center gap-2';
 const primaryBtn =
