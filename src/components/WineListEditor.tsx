@@ -1,18 +1,31 @@
 'use client';
 
-import { useState, useTransition } from 'react';
-import { Search, Wine, Plus, Trash2, Check, Sparkles, RefreshCw, BadgeCheck } from 'lucide-react';
+import { useEffect, useState, useTransition } from 'react';
+import { Search, Wine, Plus, Trash2, Check, Sparkles, RefreshCw, BadgeCheck, SlidersHorizontal } from 'lucide-react';
 import {
   searchVinmonopolet,
+  getVinmonopoletStores,
+  type VmpStore,
   addWine,
   updateWine,
   deleteWine,
   regenerateRoundSummary,
   updateRoundSummary,
   setWinesConfirmed,
-  type WineSearchResult,
+  type ExtendedSearchResult,
 } from '@/lib/admin-actions';
 import { formatWine } from '@/lib/wine-format';
+import { CATEGORIES, CATEGORY_LABELS, type Category } from '@/lib/wine-suggestions';
+import {
+  COUNTRIES,
+  DEFAULT_FILTERS,
+  SELECTIONS,
+  SORTS,
+  hasNarrowingFilters,
+  type Selection,
+  type Sort,
+  type WineSearchFilters,
+} from '@/lib/wine-search';
 
 type WineItem = {
   id: number;
@@ -226,20 +239,36 @@ function RoundSummary({ summary, canGenerate }: { summary: string | null; canGen
   );
 }
 
-// Søk på Vinmonopolet og legg til treff, eller skriv inn manuelt
+// Søk på Vinmonopolet og legg til treff, eller skriv inn manuelt.
+// «Utvidet søk» gir filtre på kategori, land, pris, butikk og utvalg.
 function AddWine() {
   const [query, setQuery] = useState('');
-  const [results, setResults] = useState<WineSearchResult[]>([]);
+  const [filters, setFilters] = useState<WineSearchFilters>(DEFAULT_FILTERS);
+  const [showFilters, setShowFilters] = useState(false);
+  const [stores, setStores] = useState<VmpStore[]>([]);
+  const [results, setResults] = useState<ExtendedSearchResult[]>([]);
   const [searched, setSearched] = useState(false);
   const [manual, setManual] = useState('');
   const [status, setStatus] = useState('');
   const [isSearching, startSearch] = useTransition();
   const [isAdding, startAdd] = useTransition();
 
+  // Butikklisten hentes først når utvidet søk åpnes
+  useEffect(() => {
+    if (showFilters && stores.length === 0) getVinmonopoletStores().then(setStores);
+  }, [showFilters, stores.length]);
+
+  const activeFilters = showFilters ? filters : DEFAULT_FILTERS;
+  const canSearch = query.trim().length >= 2 || hasNarrowingFilters(activeFilters);
+
+  function update(patch: Partial<WineSearchFilters>) {
+    setFilters(f => ({ ...f, ...patch }));
+  }
+
   function handleSearch(e: React.FormEvent) {
     e.preventDefault();
     startSearch(async () => {
-      setResults(await searchVinmonopolet(query));
+      setResults(await searchVinmonopolet(query, activeFilters));
       setSearched(true);
     });
   }
@@ -257,22 +286,136 @@ function AddWine() {
     });
   }
 
+  const numberValue = (v: string) => (v === '' ? null : Math.max(0, Math.floor(Number(v)) || 0) || null);
+
   return (
     <div className="space-y-3 pt-4 border-t border-[#722F37]/30">
-      <form onSubmit={handleSearch} className="flex gap-2">
-        <input
-          value={query}
-          onChange={e => setQuery(e.target.value)}
-          placeholder="Søk på Vinmonopolet, f.eks. «fontanafredda barolo»"
-          className={`flex-1 min-w-0 ${inputClass}`}
-        />
-        <button type="submit" disabled={isSearching || query.trim().length < 2} className={buttonClass}>
-          <Search className="w-4 h-4" /> {isSearching ? 'Søker…' : 'Søk'}
+      <form onSubmit={handleSearch} className="space-y-3">
+        <div className="flex gap-2">
+          <input
+            value={query}
+            onChange={e => setQuery(e.target.value)}
+            placeholder={showFilters ? 'Fritekst, f.eks. «pinot noir» eller «chablis» (valgfritt)' : 'Søk på Vinmonopolet, f.eks. «fontanafredda barolo»'}
+            className={`flex-1 min-w-0 ${inputClass}`}
+          />
+          <button type="submit" disabled={isSearching || !canSearch} className={buttonClass}>
+            <Search className="w-4 h-4" /> {isSearching ? 'Søker…' : 'Søk'}
+          </button>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => setShowFilters(v => !v)}
+          aria-expanded={showFilters}
+          className="text-xs wine-text-subtle hover:text-[#D4AF37] flex items-center gap-1"
+        >
+          <SlidersHorizontal className="w-3 h-3" /> {showFilters ? 'Skjul utvidet søk' : 'Utvidet søk'}
         </button>
+
+        {showFilters && (
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-sm p-3 rounded-lg border border-[#722F37]/30">
+            <label className="flex flex-col gap-1">
+              <span className="wine-text-muted text-xs">Type</span>
+              <select
+                value={filters.category ?? ''}
+                onChange={e => update({ category: (e.target.value || null) as Category | null })}
+                className={inputClass}
+              >
+                <option value="">Alle</option>
+                {CATEGORIES.map(c => <option key={c} value={c}>{CATEGORY_LABELS[c]}</option>)}
+              </select>
+            </label>
+            <label className="flex flex-col gap-1">
+              <span className="wine-text-muted text-xs">Land</span>
+              <select
+                value={filters.country ?? ''}
+                onChange={e => update({ country: e.target.value || null })}
+                className={inputClass}
+              >
+                <option value="">Alle</option>
+                {COUNTRIES.map(c => <option key={c} value={c}>{c}</option>)}
+              </select>
+            </label>
+            <label className="flex flex-col gap-1">
+              <span className="wine-text-muted text-xs">Utvalg</span>
+              <select
+                value={filters.selection}
+                onChange={e => update({ selection: e.target.value as Selection })}
+                className={inputClass}
+              >
+                {Object.entries(SELECTIONS).map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+              </select>
+            </label>
+            <label className="flex flex-col gap-1">
+              <span className="wine-text-muted text-xs">Pris fra (kr)</span>
+              <input
+                type="number" min={0} step={10} inputMode="numeric"
+                value={filters.minPrice ?? ''}
+                onChange={e => update({ minPrice: numberValue(e.target.value) })}
+                className={inputClass}
+              />
+            </label>
+            <label className="flex flex-col gap-1">
+              <span className="wine-text-muted text-xs">Pris til (kr)</span>
+              <input
+                type="number" min={0} step={10} inputMode="numeric"
+                value={filters.maxPrice ?? ''}
+                onChange={e => update({ maxPrice: numberValue(e.target.value) })}
+                className={inputClass}
+              />
+            </label>
+            <label className="flex flex-col gap-1">
+              <span className="wine-text-muted text-xs">Sortering</span>
+              <select
+                value={filters.sort}
+                onChange={e => update({ sort: e.target.value as Sort })}
+                className={inputClass}
+              >
+                {Object.entries(SORTS).map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+              </select>
+            </label>
+            <label className="flex flex-col gap-1 col-span-2 sm:col-span-3">
+              <span className="wine-text-muted text-xs">På lager i butikk</span>
+              <select
+                value={filters.storeId ?? ''}
+                onChange={e => update({ storeId: e.target.value || null })}
+                className={inputClass}
+              >
+                <option value="">Alle butikker / nettbutikk</option>
+                {stores.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+              </select>
+            </label>
+            <label className="flex items-center gap-2 col-span-2 sm:col-span-3 wine-text-muted">
+              <input
+                type="checkbox"
+                checked={filters.onlyBottles}
+                onChange={e => update({ onlyBottles: e.target.checked })}
+                className="accent-[#D4AF37]"
+              />
+              Kun 75 cl glassflasker
+            </label>
+            <label className="flex items-center gap-2 col-span-2 sm:col-span-3 wine-text-muted">
+              <input
+                type="checkbox"
+                checked={filters.hideUsed}
+                onChange={e => update({ hideUsed: e.target.checked })}
+                className="accent-[#D4AF37]"
+              />
+              Skjul viner vi har loddet ut før
+            </label>
+            <button
+              type="button"
+              onClick={() => setFilters(DEFAULT_FILTERS)}
+              className="text-xs wine-text-subtle hover:text-[#D4AF37] text-left col-span-2 sm:col-span-3"
+            >
+              Nullstill filtre
+            </button>
+          </div>
+        )}
       </form>
 
       {results.length > 0 && (
-        <ul className="max-h-72 overflow-y-auto border border-[#722F37]/30 rounded-lg">
+        <ul className="max-h-96 overflow-y-auto border border-[#722F37]/30 rounded-lg">
           {results.map(w => (
             <li key={w.code}>
               <button
@@ -290,8 +433,9 @@ function AddWine() {
                 <div className="min-w-0 flex-1">
                   <div className="wine-text text-sm font-semibold truncate">{w.name}</div>
                   <div className="wine-text-subtle text-xs">
-                    {[w.country, w.district, w.price].filter(Boolean).join(' · ')}
+                    {[w.country, w.district, w.price, w.selection].filter(Boolean).join(' · ')}
                   </div>
+                  {w.usedBefore && <div className="text-xs text-[#D4AF37]">Loddet ut før</div>}
                 </div>
                 <Plus className="w-4 h-4 text-[#D4AF37] shrink-0" />
               </button>
@@ -300,7 +444,9 @@ function AddWine() {
         </ul>
       )}
       {searched && results.length === 0 && !isSearching && (
-        <p className="wine-text-subtle text-sm">Ingen treff. Skriv inn infoen selv under.</p>
+        <p className="wine-text-subtle text-sm">
+          Ingen treff.{showFilters ? ' Prøv med færre filtre, eller' : ''} skriv inn infoen selv under.
+        </p>
       )}
 
       <form
