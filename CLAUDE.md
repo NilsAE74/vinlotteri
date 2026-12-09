@@ -47,7 +47,7 @@ Tables managed directly in Supabase (kept in the schema only so `prisma db push`
 All mutations go through **Next.js Server Actions** (not API routes). Server actions call Prisma directly, then `revalidatePath(...)`.
 
 - `lib/actions.ts` (`'use server'`, public) — `bookTicket`: validates with Zod, normalises the name via `canonicalName`, rejects if the round is locked.
-- `lib/admin-actions.ts` (`'use server'`, every function checks admin auth) — login, `getAdminPageData`, `getAdminStats`, `drawWinnerAction`, `adminStartNewRound`, `toggleRoundLock`, wine management (`searchVinmonopolet`, `suggestWines`, `addWine`, `updateWine`, `deleteWine`, `addSuggestedWines`, `setWinesConfirmed`), AI summary (`regenerateRoundSummary`, `updateRoundSummary`), `releaseTickets`, `resetDraw`, and dev-only `generateTestTickets` / `removeTestTickets`.
+- `lib/admin-actions.ts` (`'use server'`, every function checks admin auth) — login, `getAdminPageData`, `getAdminStats`, `drawWinnerAction`, `adminStartNewRound`, `toggleRoundLock`, wine management (`searchVinmonopolet` with optional filters, `suggestWines`, `addWine`, `updateWine`, `deleteWine`, `addSuggestedWines`, `setWinesConfirmed`), AI summary (`regenerateRoundSummary`, `updateRoundSummary`), `releaseTickets`, `resetDraw`, and dev-only `generateTestTickets` / `removeTestTickets`.
 - `lib/quiz-actions.ts` (`'use server'`, public) — `startQuiz` (only names with tickets in the active round, one attempt per round, closed when the round is locked), `answerQuestion`, `nextQuestion`. The player is identified by the `quiz_token` cookie.
 - `lib/wine-details.ts` (`'use server'`) — wine detail lookup for the wine dialog (by wine id publicly, by product code for admin only).
 
@@ -64,7 +64,7 @@ Plain server modules (**not** `'use server'` — callers must do their own auth 
 - `lib/wine-details-fetch.ts` — fetches product details from Vinmonopolet's unofficial API (v3; cached for a day).
 - `lib/prisma.ts` — shared Prisma client.
 
-Pure modules (no side effects, usable on client and server): `lib/wine-details-map.ts` (Vinmonopolet response → display model), `lib/wine-format.ts`, `lib/wine-suggestions.ts` (budget-based shopping-list suggestions), `lib/wine-fun-facts.ts` (`pickFunFactIndex`; the facts themselves are in the `FunFact` table).
+Pure modules (no side effects, usable on client and server): `lib/wine-details-map.ts` (Vinmonopolet response → display model), `lib/wine-format.ts`, `lib/wine-suggestions.ts` (budget-based shopping-list suggestions), `lib/wine-search.ts` (filters for the admin's extended Vinmonopolet search: type, country, price, store, selection, sort), `lib/wine-fun-facts.ts` (`pickFunFactIndex`; the facts themselves are in the `FunFact` table).
 
 ### Pages
 

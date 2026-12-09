@@ -16,6 +16,14 @@ import { cookies } from 'next/headers';
 import { QUIZ_COOKIE, awardQuizBonus } from './quiz';
 import { formatWine, type WineSearchResult } from './wine-format';
 import { fetchWineDetails } from './wine-details-fetch';
+import {
+  buildFacetQuery,
+  filterAndSort,
+  hasNarrowingFilters,
+  sanitizeFilters,
+  type ExtendedSearchResult,
+  type WineSearchFilters,
+} from './wine-search';
 import { generateWeeklySummary } from './ai-comment';
 import { drawDate, isoWeek } from './draw-date';
 import { roundWeek } from './quiz-season';
@@ -237,6 +245,7 @@ export async function toggleRoundLock() {
 const isAdmin = isAdminAuthenticated;
 
 export type { WineSearchResult } from './wine-format';
+export type { ExtendedSearchResult, WineSearchFilters } from './wine-search';
 
 // Utsnitt av feltene vi bruker fra Vinmonopolets søkesvar
 type VmpProduct = {
@@ -268,21 +277,58 @@ function toSearchResult(p: VmpProduct): WineSearchResult {
   };
 }
 
-// Søker i Vinmonopolets nettbutikk (uoffisielt API, samme som vinmonopolet.no bruker)
-export async function searchVinmonopolet(query: string): Promise<WineSearchResult[]> {
+// Søker i Vinmonopolets nettbutikk (uoffisielt API, samme som vinmonopolet.no bruker).
+// Fritekst kan kombineres med filtre (kategori, land, pris, butikk, utvalg); med
+// filtre kan fritekst utelates.
+export async function searchVinmonopolet(
+  query: string,
+  rawFilters?: Partial<WineSearchFilters>,
+): Promise<ExtendedSearchResult[]> {
   if (!(await isAdmin())) return [];
-  const q = query.trim();
-  if (q.length < 2) return [];
+  const text = query.trim().replace(/:/g, ' '); // Kolon er skilletegn i facettsøket
+  const filters = sanitizeFilters(rawFilters);
+  if (text.length < 2 && !hasNarrowingFilters(filters)) return [];
+
+  // Utvalg er et eget filter; "alle" betyr ingen begrensning
+  const selectionFacet =
+    filters.selection === 'basis' ? `:StockAvailability:${SELECTION_FILTERS.basis}`
+    : filters.selection === 'spesial' ? `:StockAvailability:${SELECTION_FILTERS.special}`
+    : '';
+
+  async function run(withCountry: boolean) {
+    const q = buildFacetQuery(text, filters, { withCountry }) + selectionFacet;
+    const out: VmpProduct[] = [];
+    for (let page = 0; page < 2; page++) {
+      const res = await fetch(
+        `https://www.vinmonopolet.no/vmpws/v2/vmp/products/search?pageSize=24&currentPage=${page}&fields=FULL&q=${encodeURIComponent(q)}`,
+        { headers: VMP_HEADERS, next: { revalidate: 60 * 15 } }
+      );
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data: { products?: VmpProduct[]; pagination?: { totalPages?: number } } = await res.json();
+      out.push(...(data.products ?? []));
+      if ((data.pagination?.totalPages ?? 0) <= page + 1) break;
+    }
+    return out;
+  }
 
   try {
-    const res = await fetch(
-      `https://www.vinmonopolet.no/vmpws/v2/vmp/products/search?q=${encodeURIComponent(q)}&pageSize=10&fields=FULL`,
-      { headers: VMP_HEADERS, cache: 'no-store' }
-    );
-    if (!res.ok) return [];
-    const data: { products?: VmpProduct[] } = await res.json();
+    let products = await run(true);
+    // Landfacetten er uoffisiell: gir den ingen treff, søker vi uten og filtrerer selv
+    if (products.length === 0 && filters.country) products = await run(false);
 
-    return (data.products ?? []).map(toSearchResult);
+    const used = await prisma.wine.findMany({ where: { productCode: { not: null } }, select: { productCode: true } });
+    const usedCodes = new Set(used.map(w => w.productCode));
+
+    const unique = new Map<string, ExtendedSearchResult>();
+    for (const p of products) {
+      unique.set(p.code, {
+        ...toSearchResult(p),
+        priceValue: typeof p.price?.value === 'number' ? p.price.value : null,
+        selection: p.product_selection ?? null,
+        usedBefore: usedCodes.has(p.code),
+      });
+    }
+    return filterAndSort([...unique.values()], filters).slice(0, 30);
   } catch (error) {
     console.error('Vinmonopolet search error:', error);
     return [];
