@@ -25,8 +25,11 @@ const SHORTLIST_PROMPT =
 const PICK_PROMPT =
   ROLE +
   'Velg nøyaktig det antallet flasker per type som står i meldingen, med samlet pris innenfor budsjettet. ' +
-  'Skriv én setning på norsk bokmål (maks 25 ord) per flaske om hvorfor den passer ønsket, ' +
-  'bygget BARE på faktaene du får: ikke finn på årgang, karakterer, smak eller andre fakta. ' +
+  'Velg flaskene som passer ønsket best: se på «passerTil», fylde, friskhet, sødme, garvestoffer og smaksnotatene. ' +
+  'Skriv én setning på norsk bokmål (maks 25 ord) per flaske som forklarer en kollega uten vinkunnskap hvorfor akkurat ' +
+  'denne passer ønsket, ved å koble vinens egenskaper til ønsket (f.eks. maten eller anledningen). ' +
+  'Ikke gjenta vinens navn, og ikke ramse opp tall. Er ønsket tomt, forklar hva vinen er god til. ' +
+  'Bygg BARE på faktaene du får: ikke finn på årgang, karakterer, smak eller andre fakta. ' +
   'Svar kun med JSON på formen {"picks": [{"code": "varenr", "reason": "…"}]}.';
 
 const shortlistSchema = z.partialRecord(z.enum(CATEGORIES), z.array(z.string()));

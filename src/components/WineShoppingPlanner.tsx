@@ -1,11 +1,13 @@
 'use client';
 
 import { useEffect, useState, useTransition } from 'react';
-import { ShoppingCart, RefreshCw, Shuffle, ExternalLink, Wine, Check, ChevronRight } from 'lucide-react';
+import { ShoppingCart, RefreshCw, Shuffle, ExternalLink, Wine, Check, ChevronRight, Sparkles } from 'lucide-react';
 import WineDialog from './WineDialog';
 import { formatWine } from '@/lib/wine-format';
 import {
   suggestWines,
+  suggestWinesWithAI,
+  type WineProfile,
   getVinmonopoletStores,
   addSuggestedWines,
   type VmpStore,
@@ -30,6 +32,7 @@ type Settings = {
   storeId: string;
   includeSpecial: boolean;
   minPrice: number;
+  wish: string; // Fritekstønske til AI-forslaget
 };
 
 const DEFAULT_SETTINGS: Settings = {
@@ -38,6 +41,7 @@ const DEFAULT_SETTINGS: Settings = {
   storeId: '',
   includeSpecial: false,
   minPrice: 150,
+  wish: '',
 };
 
 function loadSettings(): Settings {
@@ -64,17 +68,22 @@ const inputClass =
 const buttonClass =
   'px-4 py-2 bg-[#722F37] text-[#D4AF37] rounded-lg flex items-center justify-center gap-2 disabled:opacity-50';
 
-export default function WineShoppingPlanner({ hasActiveRound }: { hasActiveRound: boolean }) {
+export default function WineShoppingPlanner({ hasActiveRound, aiAvailable }: { hasActiveRound: boolean; aiAvailable: boolean }) {
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
   const [stores, setStores] = useState<VmpStore[]>([]);
   const [wines, setWines] = useState<Candidate[] | null>(null);
   const [pools, setPools] = useState<Pools>({});
   const [budgetUsed, setBudgetUsed] = useState(0); // Budsjettet forslaget ble laget for
   const [note, setNote] = useState('');
+  const [aiNote, setAiNote] = useState(''); // Når AI-forslaget falt tilbake til tilfeldig
+  const [reasons, setReasons] = useState<Record<string, string>>({});
+  const [profiles, setProfiles] = useState<Record<string, WineProfile>>({});
   const [error, setError] = useState('');
   const [added, setAdded] = useState(false);
   const [open, setOpen] = useState<Candidate | null>(null); // Vin som vises i detaljvinduet
   const [isSuggesting, startSuggest] = useTransition();
+  const [isAiSuggesting, startAiSuggest] = useTransition();
+  const busy = isSuggesting || isAiSuggesting;
   const [isAdding, startAdd] = useTransition();
 
   useEffect(() => {
@@ -94,9 +103,16 @@ export default function WineShoppingPlanner({ hasActiveRound }: { hasActiveRound
     update({ counts: { ...settings.counts, [c]: n } });
   }
 
-  function suggest() {
+  function reset() {
     setError('');
     setAdded(false);
+    setAiNote('');
+    setReasons({});
+    setProfiles({});
+  }
+
+  function suggest() {
+    reset();
     startSuggest(async () => {
       const res = await suggestWines({ ...settings, storeId: settings.storeId || null });
       if (!res.success) {
@@ -111,10 +127,32 @@ export default function WineShoppingPlanner({ hasActiveRound }: { hasActiveRound
     });
   }
 
+  function suggestWithAI() {
+    reset();
+    startAiSuggest(async () => {
+      const res = await suggestWinesWithAI({ ...settings, storeId: settings.storeId || null });
+      if (!res.success) {
+        setError(res.message);
+        setWines(null);
+        return;
+      }
+      setWines(res.wines);
+      setPools(res.pools);
+      setReasons(res.reasons);
+      setProfiles(res.profiles);
+      setAiNote(res.note);
+      setBudgetUsed(settings.budget);
+      setNote(res.excludedCount > 0 ? `${res.excludedCount} viner dere har hatt før ble hoppet over.` : '');
+    });
+  }
+
   function swap(index: number) {
     if (!wines) return;
     const next = swapWine(wines, index, pools, budgetUsed);
     if (next) {
+      const out = wines[index].code;
+      // Innbyttet flaske har ingen AI-begrunnelse
+      setReasons(r => Object.fromEntries(Object.entries(r).filter(([code]) => code !== out)));
       setWines(next);
       setAdded(false);
     } else {
@@ -211,10 +249,34 @@ export default function WineShoppingPlanner({ hasActiveRound }: { hasActiveRound
         </label>
       </div>
 
-      <button type="button" onClick={suggest} disabled={isSuggesting} className={`w-full ${buttonClass} py-3 font-bold`}>
-        <RefreshCw className={`w-4 h-4 ${isSuggesting ? 'animate-spin' : ''}`} />
-        {isSuggesting ? 'Leter i hyllene…' : wines ? 'Nytt forslag' : 'Lag forslag'}
-      </button>
+      <label className="block text-sm wine-text-muted space-y-1">
+        <span>Ønske (valgfritt)</span>
+        <input
+          value={settings.wish}
+          onChange={e => update({ wish: e.target.value })}
+          maxLength={300}
+          placeholder="f.eks. julebord med pinnekjøtt, ikke for tørt"
+          className={`w-full ${inputClass}`}
+        />
+      </label>
+
+      <div className="grid grid-cols-1 sm:grid-cols-[2fr_1fr] gap-3">
+        <button type="button" onClick={suggestWithAI} disabled={busy || !aiAvailable} className={`${buttonClass} py-3 font-bold`}>
+          <Sparkles className={`w-4 h-4 ${isAiSuggesting ? 'animate-pulse' : ''}`} />
+          {isAiSuggesting ? 'Leser smaksnotater…' : 'Lag forslag med AI'}
+        </button>
+        <button
+          type="button"
+          onClick={suggest}
+          disabled={busy}
+          className="px-4 py-3 border border-[#722F37]/60 wine-text-muted hover:text-[#D4AF37] rounded-lg flex items-center justify-center gap-2 disabled:opacity-50"
+        >
+          <RefreshCw className={`w-4 h-4 ${isSuggesting ? 'animate-spin' : ''}`} />
+          {isSuggesting ? 'Leter i hyllene…' : wines ? 'Nytt tilfeldig forslag' : 'Tilfeldig forslag'}
+        </button>
+      </div>
+      {!aiAvailable && <p className="text-xs wine-text-subtle">AI er ikke satt opp (mangler GEMINI_API_KEY), så bare tilfeldig forslag er tilgjengelig.</p>}
+      {isAiSuggesting && <p className="text-xs wine-text-subtle">Dette kan ta opptil et halvt minutt.</p>}
 
       {error && <p className="text-sm text-red-500">{error}</p>}
 
@@ -246,6 +308,11 @@ export default function WineShoppingPlanner({ hasActiveRound }: { hasActiveRound
                     <div className="text-sm wine-text-muted mt-1">
                       Varenr. <span className="font-mono wine-text">{w.code}</span> · {kr(w.priceValue)}
                     </div>
+                    {profiles[w.code]?.profile && <div className="text-sm wine-text mt-1">{profiles[w.code].profile}</div>}
+                    {!!profiles[w.code]?.pairings.length && (
+                      <div className="text-xs wine-text-subtle">Passer til: {profiles[w.code].pairings.slice(0, 4).join(', ')}</div>
+                    )}
+                    {reasons[w.code] && <p className="text-sm italic wine-text mt-1.5 pl-2 border-l-2 border-[#D4AF37]">{reasons[w.code]}</p>}
                   </div>
                   <ChevronRight aria-hidden className="w-4 h-4 shrink-0 text-[#D4AF37]/50 group-hover:text-[#D4AF37] transition-colors" />
                 </button>
@@ -274,6 +341,7 @@ export default function WineShoppingPlanner({ hasActiveRound }: { hasActiveRound
               {kr(total)} <span className="wine-text-subtle font-normal">({kr(budgetUsed - total)} igjen)</span>
             </span>
           </div>
+          {aiNote && <p className="text-xs wine-text-muted">{aiNote}</p>}
           {note && <p className="text-xs wine-text-subtle">{note}</p>}
           {open && (
             <WineDialog
