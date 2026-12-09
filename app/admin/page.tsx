@@ -12,7 +12,11 @@ import ResetDrawButton from '@/src/components/ResetDrawButton';
 import TestTicketsButtons from '@/src/components/TestTicketsButtons';
 import ResetQuizButton from '@/src/components/ResetQuizButton';
 import { prisma } from '@/lib/prisma';
+import { geminiConfigured } from '@/lib/gemini';
 import PendingSubmitButton from '@/src/components/PendingSubmitButton';
+
+// AI-forslaget i handlelisten (server action på denne siden) gjør flere nettkall mot Gemini og Vinmonopolet
+export const maxDuration = 60;
 
 const panel = 'wine-card-bg border wine-border-strong rounded-2xl';
 const heading = 'font-serif text-xl text-[#D4AF37] flex items-center gap-2';
@@ -139,7 +143,7 @@ export default async function AdminPage() {
                 <ChevronDown className="w-5 h-5 wine-text-muted shrink-0 transition-transform group-open:rotate-180" />
               </summary>
               <div className="px-6 pb-6">
-                <WineShoppingPlanner hasActiveRound={!!activeRound} />
+                <WineShoppingPlanner hasActiveRound={!!activeRound} aiAvailable={geminiConfigured()} />
               </div>
             </details>
 

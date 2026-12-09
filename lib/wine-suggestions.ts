@@ -118,3 +118,50 @@ export function swapWine(
   next[index] = alternatives[Math.floor(random() * alternatives.length)];
   return next;
 }
+
+// --- AI-valg: sjekk og budsjettreparasjon ---
+
+export type AiPick = { code: string; reason: string };
+
+// Godtar AI-ens valg bare hvis alle flaskene er fra kortlisten, uten duplikater og
+// med riktig antall per type. Over budsjett byttes de dyreste ut med de billigste
+// ledige i samme type (innbyttede flasker mister begrunnelsen). Null = ugyldig.
+export function applyAiPicks(
+  picks: AiPick[],
+  shortlist: Pools,
+  counts: Counts,
+  budget: number,
+): { wines: Candidate[]; reasons: Record<string, string> } | null {
+  const byCode = new Map(CATEGORIES.flatMap(c => shortlist[c] ?? []).map(w => [w.code, w]));
+  const wines: Candidate[] = [];
+  const reasons: Record<string, string> = {};
+  for (const p of picks) {
+    const wine = byCode.get(p.code);
+    if (!wine || reasons[p.code] !== undefined) return null;
+    wines.push(wine);
+    reasons[p.code] = p.reason;
+  }
+  for (const c of CATEGORIES) {
+    if (wines.filter(w => w.category === c).length !== (counts[c] ?? 0)) return null;
+  }
+
+  while (totalPrice(wines) > budget) {
+    const chosen = new Set(wines.map(w => w.code));
+    const swap = [...wines]
+      .sort((a, b) => b.priceValue - a.priceValue)
+      .map(current => ({
+        current,
+        cheaper: (shortlist[current.category] ?? [])
+          .filter(w => !chosen.has(w.code) && w.priceValue < current.priceValue)
+          .sort((a, b) => a.priceValue - b.priceValue)[0],
+      }))
+      .find(s => s.cheaper);
+    if (!swap) return null;
+    wines[wines.indexOf(swap.current)] = swap.cheaper;
+    delete reasons[swap.current.code];
+  }
+
+  const ordered = CATEGORIES.flatMap(c =>
+    wines.filter(w => w.category === c).sort((a, b) => b.priceValue - a.priceValue));
+  return { wines: ordered, reasons };
+}

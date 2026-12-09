@@ -25,12 +25,16 @@ import {
   type WineSearchFilters,
 } from './wine-search';
 import { generateWeeklySummary } from './ai-comment';
+import { geminiConfigured } from './gemini';
+import { aiShortlist, aiPick } from './ai-wine-picker';
+import { describeProfile } from './wine-profile';
 import { drawDate, isoWeek } from './draw-date';
 import { roundWeek } from './quiz-season';
 import type { WineDetails } from './wine-details-map';
 import {
   CATEGORIES,
   CATEGORY_LABELS,
+  applyAiPicks,
   pickCombination,
   priceWindow,
   totalBottles,
@@ -418,9 +422,13 @@ export type SuggestionResult =
   | { success: true; wines: Candidate[]; pools: Pools; excludedCount: number }
   | { success: false; message: string };
 
-export async function suggestWines(input: SuggestionInput): Promise<SuggestionResult> {
-  if (!(await isAdmin())) return { success: false, message: 'Ikke innlogget' };
-
+// Felles for begge forslagene: validerer innstillingene og henter kandidater per type
+async function loadCandidatePools(
+  input: SuggestionInput,
+): Promise<
+  | { success: true; pools: Pools; counts: Counts; budget: number; excludedCount: number }
+  | { success: false; message: string }
+> {
   const budget = Math.floor(Number(input.budget));
   const minPrice = Math.max(0, Math.floor(Number(input.minPrice) || 0));
   const counts: Counts = {};
@@ -465,10 +473,109 @@ export async function suggestWines(input: SuggestionInput): Promise<SuggestionRe
       };
     }
   }
+  return { success: true, pools, counts, budget, excludedCount };
+}
+
+const NO_COMBINATION = 'Fant ingen kombinasjon innenfor budsjettet';
+
+export async function suggestWines(input: SuggestionInput): Promise<SuggestionResult> {
+  if (!(await isAdmin())) return { success: false, message: 'Ikke innlogget' };
+  const loaded = await loadCandidatePools(input);
+  if (!loaded.success) return loaded;
+  const { pools, counts, budget, excludedCount } = loaded;
 
   const wines = pickCombination(pools, counts, budget);
-  if (!wines) return { success: false, message: 'Fant ingen kombinasjon innenfor budsjettet' };
+  if (!wines) return { success: false, message: NO_COMBINATION };
   return { success: true, wines, pools, excludedCount };
+}
+
+// --- AI-forslag: Gemini velger ukens utvalg ut fra et fritekstønske ---
+
+export type WineProfile = { profile: string | null; pairings: string[] };
+export type AiSuggestionInput = SuggestionInput & { wish: string };
+export type AiSuggestionResult =
+  | {
+      success: true;
+      wines: Candidate[];
+      pools: Pools;
+      excludedCount: number;
+      reasons: Record<string, string>; // Begrunnelse per varenummer (bare AI-valgte)
+      profiles: Record<string, WineProfile>; // Profil per varenummer i kortlisten
+      aiUsed: boolean;
+      note: string; // Melding når AI ikke ble brukt
+    }
+  | { success: false; message: string };
+
+function randomSample<T>(items: T[], n: number): T[] {
+  const copy = [...items];
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy.slice(0, n);
+}
+
+export async function suggestWinesWithAI(input: AiSuggestionInput): Promise<AiSuggestionResult> {
+  if (!(await isAdmin())) return { success: false, message: 'Ikke innlogget' };
+  const wish = String(input.wish ?? '').trim().slice(0, 300);
+  const loaded = await loadCandidatePools(input);
+  if (!loaded.success) return loaded;
+  const { pools, counts, budget, excludedCount } = loaded;
+  // Felles frist for alle AI-kall og oppslag, så vi alltid rekker fallback innen maxDuration (60 s)
+  const deadline = Date.now() + 40_000;
+
+  // 1. Kortliste per type: AI-ens valg fra poolen, fylt opp tilfeldig ved behov
+  const aiCodes = await aiShortlist(pools, counts, wish, deadline);
+  const shortlist: Pools = {};
+  for (const c of CATEGORIES) {
+    const pool = pools[c];
+    if (!counts[c] || !pool) continue;
+    if (!aiCodes) {
+      shortlist[c] = randomSample(pool, Math.min(pool.length, 10));
+      continue;
+    }
+    const byCode = new Map(pool.map(w => [w.code, w]));
+    const picked = [...new Set(aiCodes[c] ?? [])].map(code => byCode.get(code)).filter((w): w is Candidate => !!w);
+    const want = Math.min(pool.length, counts[c]! * 2);
+    const rest = pool.filter(w => !picked.includes(w));
+    shortlist[c] = [...picked, ...randomSample(rest, Math.max(0, want - picked.length))];
+  }
+
+  // 2. Detaljer for kortlisten (enkeltfeil hoppes over)
+  const codes = CATEGORIES.flatMap(c => shortlist[c] ?? []).map(w => w.code);
+  const fetched = await Promise.all(codes.map(code => fetchWineDetails(code)));
+  const details: Record<string, WineDetails> = {};
+  const profiles: Record<string, WineProfile> = {};
+  codes.forEach((code, i) => {
+    const d = fetched[i];
+    if (!d) return;
+    details[code] = d;
+    profiles[code] = { profile: describeProfile(d.characteristics), pairings: d.pairings };
+  });
+
+  // 3. AI velger; svaret sjekkes og repareres mot budsjettet
+  const picks = aiCodes ? await aiPick({ shortlist, details, counts, budget, wish, deadline }) : null;
+  const applied = picks ? applyAiPicks(picks, shortlist, counts, budget) : null;
+  if (applied) {
+    return { success: true, ...applied, pools: shortlist, excludedCount, profiles, aiUsed: true, note: '' };
+  }
+
+  // 4. Fallback: tilfeldig forslag, helst fra kortlisten (der profilene finnes)
+  const fromShortlist = pickCombination(shortlist, counts, budget);
+  const wines = fromShortlist ?? pickCombination(pools, counts, budget);
+  if (!wines) return { success: false, message: NO_COMBINATION };
+  return {
+    success: true,
+    wines,
+    pools: fromShortlist ? shortlist : pools,
+    excludedCount,
+    reasons: {},
+    profiles,
+    aiUsed: false,
+    note: geminiConfigured()
+      ? 'AI var ikke tilgjengelig nå, så dette er et tilfeldig forslag.'
+      : 'AI er ikke satt opp (GEMINI_API_KEY mangler), så dette er et tilfeldig forslag.',
+  };
 }
 
 function revalidateWines() {
