@@ -62,6 +62,8 @@ Plain server modules (**not** `'use server'` — callers must do their own auth 
 - `lib/quiz-season.ts` — quiz seasons (from 2027) and bonus rules (from week 50, 2026): `bonusActive`, `seasonOf` (week/year parsed from the round name), `getSeasonStandings`, `listSeasons`. `awardQuizBonus` (in `lib/quiz.ts`) is called from `toggleRoundLock` when sales are locked.
 - `lib/quiz-bank.ts` — loads `QuizSporsmal` and `FunFact` from the DB (cached in memory for 5 minutes). Contains the answers: server only.
 - `lib/ai-comment.ts` — weekly wine summary via Google Gemini (free tier), based only on Vinmonopolet facts.
+- `lib/gemini.ts` — shared Gemini call (`geminiGenerate`, model fallback list, optional JSON mode) and `geminiConfigured`.
+- `lib/ai-wine-picker.ts` — AI help for the shopping list: `aiShortlist` (shortlist from the admin's wish) and `aiPick` (final picks with a one-sentence reason each, based only on Vinmonopolet facts).
 - `lib/wine-details-fetch.ts` — fetches product details from Vinmonopolet's unofficial API (v3; cached for a day).
 - `lib/prisma.ts` — shared Prisma client.
 

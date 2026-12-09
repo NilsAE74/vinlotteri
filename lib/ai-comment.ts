@@ -7,6 +7,7 @@
 // vinene – fun facts vises i en egen boks på forsiden (tabellen FunFact).
 
 import type { WineDetails } from './wine-details-map';
+import { geminiGenerate } from './gemini';
 
 const SYSTEM_PROMPT =
   'Du skriver en kort oppsummering av ukens viner, på norsk bokmål. ' +
@@ -16,27 +17,15 @@ const SYSTEM_PROMPT =
   'Bruk BARE faktaene du får; ikke finn på årganger, karakterer, priser, historier eller andre fakta. ' +
   'Ingen emojier, ingen overskrift, ingen punktlister, ingen anførselstegn.';
 
-// Gratisnivået er tidvis overbelastet (503), så vi prøver flere modeller.
-// «-latest» er aliaser som Google holder oppdatert.
-function models() {
-  const list = [process.env.GEMINI_MODEL, 'gemini-flash-lite-latest', 'gemini-2.5-flash', 'gemini-flash-latest'];
-  return [...new Set(list.filter((m): m is string => !!m && /^[\w.-]+$/.test(m)))];
-}
-
 // Fakta som ikke sendes til modellen:
 // - Pris: oppsummeringen skal ikke handle om pris.
 // - Produsent som er et selskap (AS/ASA): hos Vinmonopolet står ofte importøren
 //   her (f.eks. «Oslo Wine Agency As»), ikke den egentlige produsenten.
-function isUsefulFact(f: { label: string; value: string }) {
+export function isUsefulFact(f: { label: string; value: string }) {
   if (f.label === 'Pris') return false;
   if (f.label === 'Produsent' && /\bA\/?SA?\.?$/i.test(f.value.trim())) return false;
   return true;
 }
-
-type GeminiResponse = {
-  candidates?: { content?: { parts?: { text?: string }[] } }[];
-  error?: { message?: string };
-};
 
 export async function generateWeeklySummary(wines: WineDetails[]): Promise<string | null> {
   const key = process.env.GEMINI_API_KEY;
@@ -55,28 +44,6 @@ export async function generateWeeklySummary(wines: WineDetails[]): Promise<strin
   }));
   const prompt = `Ukens viner:\n${JSON.stringify(facts)}`;
 
-  for (const model of models()) {
-    try {
-      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
-        method: 'POST',
-        headers: { 'x-goog-api-key': key, 'content-type': 'application/json' },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
-          contents: [{ role: 'user', parts: [{ text: prompt }] }],
-        }),
-        signal: AbortSignal.timeout(20_000),
-        cache: 'no-store',
-      });
-      const data: GeminiResponse = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        console.warn(`Gemini ${model}: HTTP ${res.status} ${data.error?.message ?? ''}`);
-        continue; // Prøv neste modell
-      }
-      const text = data.candidates?.[0]?.content?.parts?.map(p => p.text ?? '').join('').trim();
-      if (text) return text.slice(0, 1000);
-    } catch (error) {
-      console.warn(`Gemini ${model} feilet:`, error instanceof Error ? error.name : error);
-    }
-  }
-  return null;
+  const text = await geminiGenerate({ system: SYSTEM_PROMPT, prompt });
+  return text ? text.slice(0, 1000) : null;
 }
