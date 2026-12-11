@@ -112,7 +112,8 @@ Shared: `ThemeToggle.tsx`, `FullscreenButton.tsx`, `PendingSubmitButton.tsx` (di
 
 ### Environment Variables
 
-- `DATABASE_URL` — PostgreSQL connection string (Supabase pooler)
+- `DATABASE_URL` — PostgreSQL connection string (Supabase transaction pooler, port 6543, `?pgbouncer=true&connection_limit=1`; session mode has only 15 connections in total)
+- `DIRECT_URL` — Supabase session pooler (port 5432), used by the Prisma CLI (`db push`) via `prisma.config.ts` and `directUrl`
 - `ADMIN_PASSWORD` — Admin panel password (also the HMAC key for the session cookie; changing it logs everyone out)
 - `GEMINI_API_KEY` — Google Gemini API key for the weekly wine summary (optional; feature is skipped without it)
 - `GEMINI_MODEL` — Optional override of the Gemini model (falls back to a built-in list)

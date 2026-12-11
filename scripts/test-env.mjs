@@ -33,8 +33,8 @@ await pg.start();
 if (fresh) await pg.createDatabase(DB);
 
 // Alt under arver denne env-en; .env (Supabase) overstyrer ikke en verdi som allerede er satt
-const env = { ...process.env, DATABASE_URL, ADMIN_PASSWORD: 'test', NEXT_DIST_DIR: '.next-test' };
-if (!new URL(env.DATABASE_URL).hostname.startsWith('127.')) throw new Error('Testmiljøet må bruke lokal database');
+const env = { ...process.env, DATABASE_URL, DIRECT_URL: DATABASE_URL, ADMIN_PASSWORD: 'test', NEXT_DIST_DIR: '.next-test' };
+if (![env.DATABASE_URL, env.DIRECT_URL].every(u => new URL(u).hostname.startsWith('127.'))) throw new Error('Testmiljøet må bruke lokal database');
 
 const node = (script, args) => spawnSync(process.execPath, [path.join(root, script), ...args], { cwd: root, env, stdio: 'inherit' });
 if (node('node_modules/prisma/build/index.js', ['db', 'push', '--skip-generate']).status !== 0) {

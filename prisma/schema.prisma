@@ -5,7 +5,9 @@ generator client {
 
 datasource db {
   provider = "postgresql"
-  url      = env("DATABASE_URL")
+  url       = env("DATABASE_URL")
+  // Supabase: DATABASE_URL = transaction-pooler (6543), DIRECT_URL = session (5432) for db push
+  directUrl = env("DIRECT_URL")
 }
 
 model LotteryRound {

@@ -10,6 +10,7 @@ export default defineConfig({
   },
   engine: "classic",
   datasource: {
-    url: env("DATABASE_URL"),
+    // CLI-en (db push) trenger session-tilkoblingen; transaction-pooleren (DATABASE_URL) takler ikke skjemaendringer
+    url: process.env.DIRECT_URL ?? env("DATABASE_URL"),
   },
 });
